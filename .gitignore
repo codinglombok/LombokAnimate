@@ -1,0 +1,56 @@
+# LombokAnimate — .gitignore
+
+# ── Dependencies ──────────────────────────────────────────────────────────────
+node_modules/
+.pnp
+.pnp.js
+
+# ── Build output ──────────────────────────────────────────────────────────────
+dist/
+build/
+out/
+
+# ── Internal docs (not published) ────────────────────────────────────────────
+internal/
+
+# ── Patch files (not uploaded to GitHub) ─────────────────────────────────────
+*.patch
+*.diff
+
+# ── Environment & secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── TypeScript ────────────────────────────────────────────────────────────────
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+coverage/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+
+# ── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── OS & editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── Lock files (keep package-lock.json, ignore yarn.lock if using npm) ────────
+yarn.lock
+
+# ── Misc ─────────────────────────────────────────────────────────────────────
+.cache/
+tmp/
+temp/

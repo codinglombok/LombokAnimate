@@ -1,0 +1,242 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# codinglombok/LombokAnimate — Publish to GitHub Packages (5 registries)
+#
+# Trigger : push tag v*
+# Registries: npm (GPR), Container (ghcr.io), Maven, NuGet, RubyGems
+# Auth    : GITHUB_TOKEN only (no extra secrets)
+#
+# Does NOT replace npm-publish.yml (→ npmjs.org).
+# ─────────────────────────────────────────────────────────────────────────────
+name: Publish to GitHub Packages
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ── Build ─────────────────────────────────────────────────────────────────
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Extract version from tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            dist/
+            package.json
+            README.md
+            LICENSE
+            CHANGELOG.md
+
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+
+  # ── npm (GitHub Packages) ─────────────────────────────────────────────────
+  npm:
+    name: npm (GPR)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build-output }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@codinglombok'
+
+      - name: Rewrite for GPR
+        run: |
+          node -e "
+          const pkg = require('./package.json');
+          pkg.name = '@codinglombok/lombokanimate';
+          pkg.version = '${{ needs.build.outputs.version }}';
+          pkg.publishConfig = { registry: 'https://npm.pkg.github.com' };
+          require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2));
+          "
+
+      - run: npm publish --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── Container (ghcr.io) ──────────────────────────────────────────────────
+  container:
+    name: Container (ghcr.io)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build-output }
+
+      - name: Generate Dockerfile
+        run: |
+          cat > Dockerfile << 'DOCK'
+          FROM node:22-alpine AS build
+          WORKDIR /pkg
+          COPY package.json README.md LICENSE CHANGELOG.md ./
+          COPY dist/ dist/
+          FROM scratch
+          COPY --from=build /pkg /
+          DOCK
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/codinglombok/lombokanimate:${{ needs.build.outputs.version }}
+            ghcr.io/codinglombok/lombokanimate:latest
+
+  # ── Maven (webjar) ───────────────────────────────────────────────────────
+  maven:
+    name: Maven (webjar)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build-output }
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      - name: Build webjar
+        run: |
+          VER="${{ needs.build.outputs.version }}"
+          WJ="META-INF/resources/webjars/lombokanimate/$VER"
+          mkdir -p "src/main/resources/$WJ"
+          cp -r dist/* "src/main/resources/$WJ/"
+          cat > pom.xml << MAVEN
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.github.codinglombok</groupId>
+            <artifactId>lombokanimate</artifactId>
+            <version>$VER</version>
+            <packaging>jar</packaging>
+            <name>LombokAnimate</name>
+            <description>Modular web animation library</description>
+            <url>https://github.com/codinglombok/LombokAnimate</url>
+            <licenses><license><name>Apache-2.0</name></license></licenses>
+            <distributionManagement>
+              <repository>
+                <id>github</id>
+                <url>https://maven.pkg.github.com/codinglombok/LombokAnimate</url>
+              </repository>
+            </distributionManagement>
+          </project>
+          MAVEN
+          mvn -B package
+
+      - name: Publish to Maven
+        run: mvn -B deploy -DaltDeploymentRepository=github::https://maven.pkg.github.com/codinglombok/LombokAnimate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── NuGet ────────────────────────────────────────────────────────────────
+  nuget:
+    name: NuGet
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build-output }
+
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+
+      - name: Build NuGet package
+        run: |
+          VER="${{ needs.build.outputs.version }}"
+          mkdir -p content/dist
+          cp -r dist/* content/dist/
+          cat > lombokanimate.csproj << CSPROJ
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>netstandard2.0</TargetFramework>
+              <PackageId>codinglombok.LombokAnimate</PackageId>
+              <Version>$VER</Version>
+              <Authors>codinglombok</Authors>
+              <Description>Modular web animation library</Description>
+              <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+              <RepositoryUrl>https://github.com/codinglombok/LombokAnimate</RepositoryUrl>
+              <NoDefaultExcludes>true</NoDefaultExcludes>
+            </PropertyGroup>
+            <ItemGroup><Content Include="content/**" PackagePath="content" /></ItemGroup>
+          </Project>
+          CSPROJ
+          dotnet pack -c Release -o nupkg
+
+      - name: Publish to NuGet
+        run: dotnet nuget push nupkg/*.nupkg --source https://nuget.pkg.github.com/codinglombok/index.json --api-key ${{ secrets.GITHUB_TOKEN }}
+
+  # ── RubyGems ─────────────────────────────────────────────────────────────
+  rubygems:
+    name: RubyGems
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build-output }
+
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: '3.2' }
+
+      - name: Build gem
+        run: |
+          VER="${{ needs.build.outputs.version }}"
+          mkdir -p lib/lombokanimate
+          cp -r dist/* lib/lombokanimate/
+          cat > lib/lombokanimate.rb << 'RB'
+          module LombokAnimate
+            def self.dist_path
+              File.join(__dir__, 'lombokanimate')
+            end
+          end
+          RB
+          cat > lombokanimate.gemspec << SPEC
+          Gem::Specification.new do |s|
+            s.name        = 'lombokanimate'
+            s.version     = '$VER'
+            s.summary     = 'Modular web animation library'
+            s.authors     = ['codinglombok']
+            s.license     = 'Apache-2.0'
+            s.homepage    = 'https://github.com/codinglombok/LombokAnimate'
+            s.files       = Dir['lib/**/*']
+          end
+          SPEC
+          gem build lombokanimate.gemspec
+
+      - name: Publish to RubyGems
+        run: |
+          mkdir -p ~/.gem
+          echo "---" > ~/.gem/credentials
+          echo ":github: Bearer ${{ secrets.GITHUB_TOKEN }}" >> ~/.gem/credentials
+          chmod 0600 ~/.gem/credentials
+          gem push --host https://rubygems.pkg.github.com/codinglombok lombokanimate-*.gem

@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    name: TypeScript (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Check bundle sizes
+        run: |
+          node -e "
+          const {gzipSync}=require('zlib'),{readFileSync}=require('fs');
+          const gz=f=>gzipSync(readFileSync(f)).length;
+          const sizes = {
+            core:        gz('dist/core/index.js'),
+            autobundle:  gz('dist/la.auto.min.js'),
+            full:        gz('dist/la.min.js'),
+          };
+          const LIMITS = { core: 3072, autobundle: 5632, full: 12288 };
+          let failed = false;
+          for (const [k, v] of Object.entries(sizes)) {
+            const limit = LIMITS[k];
+            const ok = v <= limit;
+            console.log(\`\${ok?'✓':'✗'} \${k}: \${(v/1024).toFixed(1)}KB gz (limit: \${(limit/1024).toFixed(1)}KB)\`);
+            if (!ok) { failed = true; }
+          }
+          if (failed) { console.error('Bundle size budget exceeded!'); process.exit(1); }
+          "
+
+  python:
+    name: Python (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: ${{ matrix.python }} }
+      - run: pip install pytest
+      - run: python3 -m pytest tests/test_lombok_animate.py -v
+
+  php:
+    name: PHP (${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, zip
+      - run: php tests/LombokAnimateTest.php
+
+  security:
+    name: Security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: npm audit (moderate+)
+        run: npm audit --audit-level=moderate
+      - name: No dangerous patterns
+        run: |
+          if grep -rn "eval(" src/ --include="*.ts" | grep -v "//.*eval"; then
+            echo "ERROR: eval() found"; exit 1; fi
+          if grep -rn "new Function(" src/ --include="*.ts" | grep -v "//"; then
+            echo "ERROR: new Function() found"; exit 1; fi
+          echo "✓ No dangerous patterns"
+
+  compat:
+    name: ESM + CJS + UMD compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+
+      - name: Verify ESM
+        run: |
+          node --input-type=module << 'EOF'
+          const dist = await import('./dist/la.esm.js');
+          const req = ['createLA','getLA','Easing','ScrollRevealModule','HeroSliderModule'];
+          const miss = req.filter(k => !(k in dist));
+          if (miss.length) { console.error('Missing ESM:', miss); process.exit(1); }
+          console.log('✓ ESM:', req.join(', '));
+          EOF
+
+      - name: Verify CJS
+        run: |
+          node -e "
+          const d = require('./dist/la.cjs');
+          const req = ['createLA','getLA','Easing','ScrollRevealModule','HeroSliderModule'];
+          const miss = req.filter(k => !(k in d));
+          if (miss.length) { console.error('Missing CJS:', miss); process.exit(1); }
+          console.log('✓ CJS:', req.join(', '));
+          "
+
+      - name: Verify UMD
+        run: |
+          node -e "
+          const vm=require('vm'),fs=require('fs');
+          const code=fs.readFileSync('dist/la.min.js','utf8');
+          const ctx={window:{},self:{},global:{},exports:{},module:{exports:{}}};
+          vm.createContext(ctx); vm.runInContext(code,ctx);
+          const LA=ctx.LA||ctx.module.exports;
+          if(!LA){console.error('UMD: LA not found');process.exit(1);}
+          console.log('✓ UMD keys:',Object.keys(LA).slice(0,5).join(', '),'...');
+          "
+
+      - name: Verify subpath CJS
+        run: |
+          node -e "
+          const fs=require('fs');
+          const subs=['modules/scroll-reveal','modules/hero-slider','modules/parallax',
+                      'modules/extras','modules/text-split','modules/scroll-progress',
+                      'modules/magnetic','plugins/video-bg','plugins/cursor-fx',
+                      'plugins/ecosystem','core/index'];
+          let ok=true;
+          for(const s of subs){
+            const f='dist/'+s+'.cjs';
+            if(!fs.existsSync(f)){console.error('✗ Missing:',f);ok=false;}
+            else console.log('✓',f);
+          }
+          if(!ok)process.exit(1);
+          "

@@ -1,0 +1,93 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# codinglombok/LombokAnimate — Publish to npm (npmjs.org)
+#
+# Trigger : GitHub Release (published) + manual dispatch
+# Registry: https://registry.npmjs.org
+# Package : lombokanimate
+# Secret  : NPM_TOKEN (environment: npm-publish)
+#
+# Does NOT replace publish-packages.yml (→ GitHub Packages).
+# ─────────────────────────────────────────────────────────────────────────────
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish lombokanimate to npm
+    runs-on: ubuntu-latest
+    environment: npm-publish
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify tag matches package.json version
+        if: github.event_name == 'release'
+        run: |
+          TAG="${{ github.event.release.tag_name }}"
+          PKG_VERSION="v$(node -p "require('./package.json').version")"
+          echo "Tag: $TAG | package.json: $PKG_VERSION"
+          if [ "$TAG" != "$PKG_VERSION" ]; then
+            echo "ERROR: tag $TAG does not match package.json $PKG_VERSION"
+            exit 1
+          fi
+
+      - name: Check bundle size budget
+        run: |
+          node -e "
+          const {gzipSync}=require('zlib'),{readFileSync}=require('fs');
+          const gz=f=>gzipSync(readFileSync(f)).length;
+          const sizes = {
+            core:       gz('dist/core/index.js'),
+            autobundle: gz('dist/la.auto.min.js'),
+            full:       gz('dist/la.min.js'),
+          };
+          const LIMITS = { core: 3072, autobundle: 5632, full: 12288 };
+          let failed = false;
+          for (const [k, v] of Object.entries(sizes)) {
+            const limit = LIMITS[k];
+            const ok = v <= limit;
+            console.log(\`\${ok?'✓':'✗'} \${k}: \${(v/1024).toFixed(1)}KB gz (limit: \${(limit/1024).toFixed(1)}KB)\`);
+            if (!ok) { failed = true; }
+          }
+          if (failed) { console.error('Bundle size budget exceeded!'); process.exit(1); }
+          "
+
+      - name: Publish to npm (with provenance)
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Publish summary
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "## Published ✅" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Package:** [lombokanimate@$VERSION](https://www.npmjs.com/package/lombokanimate)" >> $GITHUB_STEP_SUMMARY
+          echo "- **CDN:** https://cdn.jsdelivr.net/npm/lombokanimate@$VERSION/dist/la.auto.min.js" >> $GITHUB_STEP_SUMMARY

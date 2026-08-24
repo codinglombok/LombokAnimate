@@ -1,0 +1,119 @@
+{
+  "name": "lombokanimate",
+  "version": "0.1.0",
+  "description": "Modular web animation library — fast, small, cross-browser. Part of the Lombok ecosystem.",
+  "author": "codinglombok",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/codinglombok/LombokAnimate",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codinglombok/LombokAnimate.git"
+  },
+  "keywords": [
+    "animation",
+    "scroll-reveal",
+    "parallax",
+    "slider",
+    "web-animation",
+    "modular",
+    "tree-shaking",
+    "typescript",
+    "zero-dependency"
+  ],
+  "type": "module",
+  "main": "./dist/la.cjs",
+  "module": "./dist/la.esm.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/la.esm.js",
+      "require": "./dist/la.cjs",
+      "default": "./dist/la.esm.js"
+    },
+    "./scroll-reveal": {
+      "types": "./dist/modules/scroll-reveal.d.ts",
+      "import": "./dist/modules/scroll-reveal.js",
+      "require": "./dist/modules/scroll-reveal.cjs"
+    },
+    "./hero-slider": {
+      "types": "./dist/modules/hero-slider.d.ts",
+      "import": "./dist/modules/hero-slider.js",
+      "require": "./dist/modules/hero-slider.cjs"
+    },
+    "./parallax": {
+      "types": "./dist/modules/parallax.d.ts",
+      "import": "./dist/modules/parallax.js",
+      "require": "./dist/modules/parallax.cjs"
+    },
+    "./counter": {
+      "types": "./dist/modules/extras.d.ts",
+      "import": "./dist/modules/extras.js",
+      "require": "./dist/modules/extras.cjs"
+    },
+    "./text-split": {
+      "types": "./dist/modules/text-split.d.ts",
+      "import": "./dist/modules/text-split.js",
+      "require": "./dist/modules/text-split.cjs"
+    },
+    "./scroll-progress": {
+      "types": "./dist/modules/scroll-progress.d.ts",
+      "import": "./dist/modules/scroll-progress.js",
+      "require": "./dist/modules/scroll-progress.cjs"
+    },
+    "./magnetic": {
+      "types": "./dist/modules/magnetic.d.ts",
+      "import": "./dist/modules/magnetic.js",
+      "require": "./dist/modules/magnetic.cjs"
+    },
+    "./video-bg": {
+      "types": "./dist/plugins/video-bg.d.ts",
+      "import": "./dist/plugins/video-bg.js",
+      "require": "./dist/plugins/video-bg.cjs"
+    },
+    "./cursor-fx": {
+      "types": "./dist/plugins/cursor-fx.d.ts",
+      "import": "./dist/plugins/cursor-fx.js",
+      "require": "./dist/plugins/cursor-fx.cjs"
+    },
+    "./ecosystem": {
+      "types": "./dist/plugins/ecosystem.d.ts",
+      "import": "./dist/plugins/ecosystem.js",
+      "require": "./dist/plugins/ecosystem.cjs"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js",
+      "require": "./dist/core/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc --noEmit && rollup -c rollup.config.js",
+    "build:watch": "rollup -c rollup.config.js --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "size": "bundlephobia --package .",
+    "lint": "eslint src"
+  },
+  "devDependencies": {
+    "@rollup/plugin-typescript": "^11.1.6",
+    "@types/node": "^20.0.0",
+    "rollup": "^4.62.4",
+    "rollup-plugin-terser": "^7.0.2",
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  },
+  "dependencies": {
+    "jsdom": "^30.0.1",
+    "tslib": "^2.8.1"
+  },
+  "browser": "./dist/la.min.js"
+}
